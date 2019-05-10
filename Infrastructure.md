@@ -1,13 +1,23 @@
 # Infrastructure
 
 This example will answer the following questions:
-- how to separate infrastructure implementation details from the application
+- how to separate infrastructure implementation details from the application (explanation: most infrastructure setups are mostly boilerplate codes - setting up database, loading config/secrets, setting up jwt authorization etc)
 - how to structure the code to make it reusable
 - how to avoid magic globals, and circular dependency in the code structure
 - how to use dependency injection correctly
 - how to use lazy initialisation for infrastructure
 - how to initialise struct instances with a lot of dependencies
 - how to shutdown gracefully
+
+## Types of instantiation
+
+- singleton: The resources are created once only, and are reused between calls. E.g. database connection, loading config from environment variables
+- factory: Returns a new instance for every calls. 
+
+We can differentiate both of them through a more standardise naming convention:
+
+- singleton: `.Database()`, `.Config()`, `.Logger()`
+- factory: `.MakeUserService()`, `.MakeUserRepository()`
 
 ## Options
 
@@ -151,12 +161,12 @@ func (c *Container) DB() *FakeDB {
 }
 
 // UserRepository can have multiple instances (factory).
-func (c *Container) UserRepository() UserRepository {
+func (c *Container) MakeUserRepository() UserRepository {
 	return NewUserRepository(c.DB())
 }
 
 // UserService can have multiple instances (factory).
-func (c *Container) UserService() *UserService {
+func (c *Container) MakeUserService() *UserService {
 	return &UserService{
 		repository: c.UserRepository(),
 	}
@@ -172,7 +182,7 @@ func main() {
 		fmt.Println("shutting down")
 	}()
 
-	userService := c.UserService()
+	userService := c.MakeUserService()
 	_ = userService
 	// do something with user service.
 }
@@ -210,10 +220,27 @@ func (c *Container) ServiceA() *ServiceA {
 }
 func (c *Container) ServiceB() *ServiceB {
     // I can just call service B without knowing what are the dependencies that needs to be initialised.
-    return NewServiceA(c.RepositoryA())
+    return NewServiceB(c.RepositoryA())
 }
 
 // Instantiation of services without needing to know what dependencies are required to build them.
 _ = c.ServiceA()
 _ = c.ServiceB()
 ```
+
+## Graceful shutdown
+
+We standardise our shutdown method for each dependencies by declaring the type of the function. The dependencies with different shutdown mechanisms can then conform to the interface (adapter pattern).
+
+There are different approaches to coordinate the shutdown:
+
+- shutdown all at the same time, regardless of sequence within a given time limit. This works if the dependencies are not related to one another.
+- shutdown each dependencies sequentially, each with their own time limit. Note that if each of them uses the max time, the shutdown period will be very long.
+
+Graceful shutdown of the server is common. But most of the time, there are other infrastructure that requires graceful shutdown too:
+
+- logs: buffer needs to be cleared before shutting down to avoid loss of logs.
+- database: connection(s) needs to be terminated when the application stops.
+- background worker: processing running in a separate threads (or goroutines) needs to be terminated gracefully.
+- channels: channels needs to be closed so that new messages should be dropped, and messages that are in the queues are processed completely.
+- message queue, distributed cache…etc.
