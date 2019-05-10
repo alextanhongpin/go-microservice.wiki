@@ -1,4 +1,9 @@
+## Infrastructure
 
+We usually define golang `factory` through the function with the method `New<Model>`, e.g. `NewDB`, `NewUserService` etc. But as the dependencies grow, we need to pass down more dependencies to instantiate a new struct.
+
+To avoid issues such as circular dependency, magic globals (whether through global variables or `init`) etc, we use `dependency injection` to pass down the dependencies through different layers. For most projects, I find that it works well just defining the dependencies in the `main` function, even though it might result in a more cluttered `main` function. Also, dependencies are coupled to each other more strongly in a sense that we need to know the graph relationship between dependencies when initialising them. One of the hardest part is to coordinate the graceful coordination of the dependencies. The pattern below is meant to address the shortcomings mentioned above.
+ 
 Patterns used: `abstract factory`, `builder`, `dependency injection`, `lazy initialization`, `singleton`
 ```go
 package main
@@ -67,6 +72,7 @@ type UserService struct {
 	repository UserRepository
 }
 
+// Container holds all the infrastructure code and allows the creation of new dependencies or retrieval of existing ones.
 type Container struct {
 	// Supervises all the shutdown by looping through all the shutdown methods and executing them.
 	onceShutdown sync.Once
@@ -83,7 +89,7 @@ func NewContainer() *Container {
 	return &Container{}
 }
 
-// Shutdown triggers the shutdown of all the initialized infrastructure.
+// Shutdown triggers the shutdown of all the initialised infrastructure.
 func (c *Container) Shutdown(ctx context.Context) {
 	// Ensure that the services are shutdown only once.
 	c.onceShutdown.Do(func() {
@@ -121,7 +127,7 @@ func (c *Container) UserService() *UserService {
 }
 
 func main() {
-	// Create the infrastructure container that initializes the dependencies lazily.
+	// Create the infrastructure container that initialises the dependencies lazily.
 	c := NewContainer()
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -129,8 +135,24 @@ func main() {
 		c.Shutdown(ctx)
 		fmt.Println("shutting down")
 	}()
+
 	userService := c.UserService()
 	_ = userService
 	// do something with user service.
 }
+```
+
+## Folder Structure
+
+Here's how the folder structure may look like for a `go` project.
+```
+- infrastructure/
+  - config.go
+  - infrastructure.go
+  - database.go
+  - queue.go
+  - cache.go
+  - logger.go
+  - client.go
+  - supervisor.go
 ```
