@@ -1,4 +1,40 @@
-## Infrastructure
+# Infrastructure
+
+This example will answer the following questions:
+- how to separate infrastructure implementation details from the application
+- how to structure the code to make it reusable
+- how to avoid magic globals, and circular dependency in the code structure
+- how to use dependency injection correctly
+- how to use lazy initialisation for infrastructure
+- how to initialise struct instances with a lot of dependencies
+- how to shutdown gracefully
+
+## Options
+
+There are many ways to define the infrastructures components:
+
+- orchestrate them in the `main` function
+- use a DI(dependency injection) framework, such as [wire](https://github.com/google/wire)
+
+## What are infrastructure logic?
+
+Here's how the folder structure may look like for a `go` project. Each file that belongs to this folder can be categorised as part of the infrastructure. The infrastructures are normally the outermost layer (can be before the `ui` layer) of any application (as you can see in the clean architecture).
+
+```
+- infrastructure/
+  - config.go
+  - infrastructure.go
+  - database.go
+  - queue.go
+  - cache.go
+  - logger.go
+  - client.go
+  - supervisor.go
+  - cron.go
+  - background_worker.go
+```
+
+## Code
 
 We usually define golang `factory` through the function with the method `New<Model>`, e.g. `NewDB`, `NewUserService` etc. But as the dependencies grow, we need to pass down more dependencies to instantiate a new struct.
 
@@ -142,17 +178,42 @@ func main() {
 }
 ```
 
-## Folder Structure
+## Other scenarios
 
-Here's how the folder structure may look like for a `go` project.
+Most of the time, this is what we need to do if the infra contains many layers - creating the resources layer by layer. But this results in a lot of boilerplate code. And what if another repository needs to use the same db connection? It means the `db` instance needs to be created outside.
+```go
+cfg := NewConfig()
+db := NewDB(cfg)
+repo := NewRepository(db)
+svc := NewService(repo)
+ctrl := NewController(svc)
 ```
-- infrastructure/
-  - config.go
-  - infrastructure.go
-  - database.go
-  - queue.go
-  - cache.go
-  - logger.go
-  - client.go
-  - supervisor.go
+
+We can simplify it this way:
+```go
+func NewController(db *sql.DB) *Controller {
+    repo := NewRepository(db)
+    svc := NewService(repo)
+    ctrl := NewController(svc)
+    return ctrl
+}
+```
+
+But what if another service needs to use the same service that is created? We will end up redeclaring them many times. With the `Container` implementation though, we can simplify it:
+
+```go
+func (c *Container) RepositoryA() *RepositoryA {
+    return NewRepositoryA(c.DB())
+}
+func (c *Container) ServiceA() *ServiceA {
+    return NewServiceA(c.RepositoryA())
+}
+func (c *Container) ServiceB() *ServiceB {
+    // I can just call service B without knowing what are the dependencies that needs to be initialised.
+    return NewServiceA(c.RepositoryA())
+}
+
+// Instantiation of services without needing to know what dependencies are required to build them.
+_ = c.ServiceA()
+_ = c.ServiceB()
 ```
